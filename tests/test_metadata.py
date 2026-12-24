@@ -213,14 +213,10 @@ class ComfySeedTests(unittest.TestCase):
         nodes["25"] = {"class_type": "DisableNoise", "inputs": {}}
         self.assertIsNone(self.seed(self.graph(**nodes)))
 
-    def test_custom_sampler_that_leads_to_the_prompt_wins(self):
-        other = {"class_type": "CLIPTextEncode", "inputs": {"text": "a short text"}}
-        nodes = {"13": self.custom("25"), "22": self.guider(), "25": self.noise(1),
+    def test_custom_samplers_without_a_readable_prompt_must_agree_on_the_seed(self):
+        nodes = {"13": self.custom("25"), "22": self.guider("8"), "25": self.noise(1),
                  "14": self.custom("35", guider="32"), "32": self.guider("8"), "35": self.noise(2),
-                 "8": other}
-        self.assertEqual(self.seed(self.graph(**nodes)), "1")
-        # Neither guider leads to the prompt, so neither seed is certain.
-        nodes["22"] = self.guider("8")
+                 "8": {"class_type": "UnknownEncoder", "inputs": {}}}
         self.assertIsNone(self.seed(self.graph(**nodes)))
         nodes["35"] = self.noise(1)
         self.assertEqual(self.seed(self.graph(**nodes)), "1")
@@ -254,6 +250,157 @@ class ComfySeedTests(unittest.TestCase):
         self.assertIsNone(self.seed(self.graph(s=first, t=self.sampler(seed=["missing", 0]))))
         self.assertIsNone(self.seed(self.graph(
             s=self.sampler(seed=["missing", 0]), t=self.custom("25"), **{"25": self.noise(4)})))
+
+
+class ComfyGuiderTests(unittest.TestCase):
+    """Graphs that sample through a guider, such as SamplerCustomAdvanced."""
+
+    PROMPT = "a red fox in snow"
+    NEGATIVE = "low quality, blurry, watermark, text, logo"
+    SETTINGS = {"Steps": "24", "Sampler": "euler", "CFG scale": "3.5", "Seed": "4242",
+                "Model": "flux1-dev.safetensors", "Source": "ComfyUI"}
+
+    def node(self, class_type, **inputs):
+        return {"class_type": class_type, "inputs": inputs}
+
+    def text(self, text):
+        return self.node("CLIPTextEncode", text=text, clip=["12", 0])
+
+    def custom(self, noise="25", guider="22", sampler="16", sigmas="17"):
+        return self.node("SamplerCustomAdvanced", noise=[noise, 0], guider=[guider, 0],
+                         sampler=[sampler, 0], sigmas=[sigmas, 0], latent_image=["5", 0])
+
+    def cfg_guider(self, positive="6", negative="7", cfg=3.5):
+        return self.node("CFGGuider", cfg=cfg, model=["11", 0],
+                         positive=[positive, 0], negative=[negative, 0])
+
+    def graph(self, **nodes):
+        graph = {
+            # Not the model in use, although it comes first.
+            "1": self.node("CheckpointLoaderSimple", ckpt_name="unused.safetensors"),
+            "6": self.text(self.PROMPT),
+            "7": self.text(self.NEGATIVE),
+            "10": self.node("UNETLoader", unet_name="flux1-dev.safetensors"),
+            "11": self.node("LoraLoaderModelOnly", lora_name="film.safetensors",
+                            strength_model=0.8, model=["10", 0]),
+            "13": self.custom(),
+            "16": self.node("KSamplerSelect", sampler_name="euler"),
+            "17": self.node("BasicScheduler", scheduler="simple", steps=24, denoise=1.0,
+                            model=["11", 0]),
+            "22": self.cfg_guider(),
+            "25": self.node("RandomNoise", noise_seed=4242),
+        }
+        graph.update(nodes)
+        return graph
+
+    def parameters(self, **nodes):
+        meta = {"prompt": json.dumps(self.graph(**nodes))}
+        return extract_comfyui_prompt(meta).get("parameters", "")
+
+    def check(self, prompt=PROMPT, negative=NEGATIVE, nodes=None, **settings):
+        """Compare all settings; one that is None has to be absent."""
+        parsed = parse_sd_parameters(self.parameters(**(nodes or {})))
+        self.assertEqual(parsed["prompt"], prompt)
+        self.assertEqual(parsed.get("negative_prompt", ""), negative)
+        expected = {**self.SETTINGS, **settings}
+        self.assertEqual({key: value for key, value in parsed["settings"].items() if value},
+                         {key: value for key, value in expected.items() if value is not None})
+
+    def test_cfg_guider_gives_prompts_and_settings_in_the_usual_order(self):
+        self.assertEqual(
+            self.parameters(),
+            self.PROMPT + "\nNegative prompt: " + self.NEGATIVE
+            + "\nSteps: 24, Sampler: euler, CFG scale: 3.5, Seed: 4242, "
+            "Model: flux1-dev.safetensors, Source: ComfyUI")
+
+    def test_basic_guider_has_one_conditioning_and_no_cfg(self):
+        self.check(negative="", nodes={
+            "22": self.node("BasicGuider", model=["11", 0], conditioning=["26", 0]),
+            "26": self.node("FluxGuidance", guidance=3.5, conditioning=["6", 0]),
+        }, **{"CFG scale": None})
+
+    def test_dual_cfg_guider_uses_its_first_conditioning(self):
+        self.check(nodes={"22": self.node(
+            "DualCFGGuider", model=["11", 0], cond1=["6", 0], cond2=["8", 0], negative=["7", 0],
+            cfg_conds=3.5, cfg_cond2_negative=1.5), "8": self.text("a second conditioning")},
+            **{"CFG scale": None})
+
+    def test_both_sides_pass_through_a_controlnet(self):
+        guider = self.cfg_guider()
+        guider["inputs"].update(positive=["30", 0], negative=["30", 1])
+        self.check(nodes={"22": guider, "30": self.node(
+            "ControlNetApplyAdvanced", positive=["6", 0], negative=["7", 0], strength=0.5)})
+
+    def test_zeroed_negative_is_not_the_prompt(self):
+        self.check(negative="", nodes={
+            "22": self.cfg_guider(negative="9"),
+            "9": self.node("ConditioningZeroOut", conditioning=["6", 0])})
+
+    def test_negative_never_becomes_the_prompt(self):
+        # Nothing is certain about the prompt, so none is shown.
+        self.assertEqual(self.parameters(**{"6": self.text("")}), "")
+        # A prompt from an encoder that is not understood, linked to a text node.
+        nodes = {"6": self.node("UnknownEncoder", t5xxl=["8", 0]),
+                 "8": self.node("PrimitiveString", value="a fox at night")}
+        self.check(prompt="a fox at night", nodes=nodes)
+
+    def test_numbers_and_names_are_followed_to_their_node(self):
+        self.check(nodes={
+            "16": self.node("DetailDaemonSamplerNode", sampler=["36", 0], detail_amount=0.1),
+            "36": self.node("KSamplerSelect", sampler_name="heun"),
+            "17": self.node("SplitSigmas", sigmas=["37", 0], step=12),
+            "37": self.node("Flux2Scheduler", steps=["38", 0], width=1024, height=1024),
+            "38": self.node("PrimitiveInt", value=30),
+            "22": self.cfg_guider(cfg=["39", 0]),
+            "39": self.node("PrimitiveFloat", value=1.0),
+        }, Sampler="heun", Steps="30", **{"CFG scale": "1.0"})
+
+    def test_settings_that_are_not_found_are_left_out(self):
+        for broken in (None, ["missing", 0], ["a", 0], {}, True, []):
+            with self.subTest(broken=broken):
+                loop = {"a": self.node("Loop", sigmas=["b", 0], sampler=["b", 0], noise=["b", 0]),
+                        "b": self.node("Loop", sigmas=["a", 0], sampler=["a", 0], noise=["a", 0])}
+                sampler = self.custom()
+                sampler["inputs"].update(sigmas=broken, sampler=broken, noise=broken)
+                self.check(nodes={"13": sampler, **loop}, Steps=None, Sampler=None, Seed=None)
+        # Sigmas written by hand have no number of steps.
+        self.check(nodes={"17": self.node("ManualSigmas", sigmas="1.0, 0.5, 0.0")}, Steps=None)
+
+    def test_damaged_guiders_do_not_stop_the_reader(self):
+        missing = self.custom(guider="missing")
+        loop = self.node("CFGGuider", positive=["22", 0], negative=["22", 0], model=["22", 0])
+        for nodes in ({"13": missing}, {"22": {}}, {"22": {"inputs": None}},
+                      {"22": self.node("CFGGuider", positive="6", negative=None)}, {"22": loop}):
+            with self.subTest(nodes=nodes):
+                parsed = parse_sd_parameters(self.parameters(**nodes))
+                self.assertEqual(parsed["settings"]["Steps"], "24")
+
+    def test_last_sampler_with_a_prompt_counts(self):
+        second = {"14": self.custom(noise="35", guider="32", sampler="36", sigmas="37"),
+                  "32": self.cfg_guider(positive="8", cfg=2.0),
+                  "35": self.node("RandomNoise", noise_seed=7),
+                  "36": self.node("KSamplerSelect", sampler_name="heun"),
+                  "37": self.node("KarrasScheduler", steps=8)}
+        self.check(prompt="a second prompt", nodes={**second, "8": self.text("a second prompt")},
+                   Steps="8", Sampler="heun", Seed="7", **{"CFG scale": "2.0"})
+        self.check(nodes={**second, "8": self.text("")})
+
+    def test_sampler_without_noise_continues_the_image_of_another(self):
+        self.check(nodes={
+            "14": self.custom(noise="35", sampler="36", sigmas="18"),
+            "35": self.node("DisableNoise"),
+            "36": self.node("KSamplerSelect", sampler_name="heun"),
+            "18": self.node("SplitSigmas", sigmas=["17", 0], step=12)})
+
+    def test_ksampler_with_a_prompt_goes_before_a_guider(self):
+        ksampler = self.node("KSampler", seed=1, steps=9, cfg=1.5, sampler_name="dpmpp_2m",
+                             model=["1", 0], positive=["8", 0], negative=["9", 0])
+        self.check(prompt="a plain prompt", negative="ugly", nodes={
+            "3": ksampler, "8": self.text("a plain prompt"), "9": self.text("ugly")},
+            Steps="9", Sampler="dpmpp_2m", Seed="1", Model="unused.safetensors",
+            **{"CFG scale": "1.5"})
+        # Without one, no setting of the KSampler is mixed in.
+        self.check(nodes={"3": ksampler, "8": self.text(""), "9": self.text("ugly")})
 
 
 if __name__ == "__main__":
