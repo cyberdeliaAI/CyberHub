@@ -1,0 +1,14 @@
+{
+  "about": "InvokeAI 3 and later.",
+  "text": {
+    "invokeai_metadata": "{\"positive_prompt\": \"a green hill\", \"negative_prompt\": \"fog\", \"steps\": 25, \"seed\": 33, \"cfg_scale\": 7.5, \"model\": {\"name\": \"base_v1\"}}"
+  },
+  "expected": {
+    "prompt": "a green hill",
+    "negative_prompt": "fog",
+    "settings": {
+      "Steps": "25",
+      "Seed": "33"
+    }
+  }
+}

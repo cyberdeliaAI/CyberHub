@@ -1,0 +1,12 @@
+{
+  "about": "Text that no generator wrote.",
+  "text": {
+    "Software": "an image editor",
+    "Comment": "made by hand"
+  },
+  "expected": {
+    "prompt": "",
+    "negative_prompt": "",
+    "settings": {}
+  }
+}

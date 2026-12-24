@@ -1,0 +1,19 @@
+{
+  "about": "A1111 and Forge: prompt lines, a negative prompt and settings with quotes.",
+  "text": {
+    "parameters": "a lighthouse at dusk,\n1girl, <lora:film:0.8>\nNegative prompt: blurry,\nlowres\nSteps: 20, Sampler: DPM++ 2M, Schedule type: Karras, CFG scale: 6.5, Seed: 1234567890, Size: 832x1216, Model hash: 0123456789, Model: cyberrealistic_v80, Lora hashes: \"film: 0011223344, other: 5566778899\", Version: v1.10.1"
+  },
+  "expected": {
+    "prompt": "a lighthouse at dusk,\n1girl, <lora:film:0.8>",
+    "negative_prompt": "blurry,\nlowres",
+    "settings": {
+      "Steps": "20",
+      "Sampler": "DPM++ 2M",
+      "CFG scale": "6.5",
+      "Seed": "1234567890",
+      "Size": "832x1216",
+      "Model": "cyberrealistic_v80",
+      "Lora hashes": "film: 0011223344, other: 5566778899"
+    }
+  }
+}

@@ -293,6 +293,52 @@ def _resolve_comfy_model(data, value, visited=None):
                 return found
     return ""
 
+def _resolve_comfy_seed(data, value):
+    """Follow seed and noise links to the node that holds the number, or return ""."""
+    visited = set()
+    while isinstance(value, list):
+        node_id = _ref_id(value)
+        if node_id in visited:
+            return ""
+        visited.add(node_id)
+        node = data.get(node_id)
+        inputs = node.get("inputs") if isinstance(node, dict) else None
+        if not isinstance(inputs, dict):
+            return ""
+        value = next(
+            (inputs[key] for key in ("seed", "noise_seed", "noise", "value")
+             if inputs.get(key) is not None),
+            None,
+        )
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)
+    return ""
+
+def _comfy_custom_sampler_seed(data, prompt_text, generated_texts=None):
+    """Seed of a sampler that has its conditioning in a guider, such as
+    SamplerCustomAdvanced. Several samplers with different seeds only count
+    when their guider leads to the prompt that is shown."""
+    seeds = []
+    matching = []
+    for node_id, node in data.items():
+        if not isinstance(node, dict) or "Sampler" not in str(node.get("class_type") or ""):
+            continue
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict) or not isinstance(inputs.get("guider"), list):
+            continue
+        seed = _resolve_comfy_seed(data, [node_id])
+        if not seed:
+            continue
+        seeds.append(seed)
+        text = _resolve_comfy_text(
+            data, inputs["guider"], prefer="positive", generated_texts=generated_texts
+        )
+        if text.strip() == prompt_text.strip():
+            matching.append(seed)
+    if matching:
+        return matching[-1]
+    return seeds[0] if len(set(seeds)) == 1 else ""
+
 def _looks_like_prompt_text(text):
     if not isinstance(text, str):
         return False
@@ -401,7 +447,7 @@ def extract_comfyui_prompt(meta):
         if not isinstance(data, dict): return meta
         generated_texts = _extract_comfy_generated_texts(meta.get("workflow", ""))
         generated_texts.update(_extract_comfy_generated_texts(prompt_json))
-        prompt_text = neg_text = model_name = sampler = steps = cfg = ""
+        prompt_text = neg_text = model_name = sampler = steps = cfg = seed = ""
         for node_id, node in data.items():
             ct = node.get("class_type", "")
             inputs = node.get("inputs", {})
@@ -409,6 +455,7 @@ def extract_comfyui_prompt(meta):
                 candidate_sampler = inputs.get("sampler_name") or ct
                 candidate_steps = str(inputs.get("steps", inputs.get("steps_to_run", steps)))
                 candidate_cfg = str(inputs.get("cfg", cfg))
+                candidate_seed = _resolve_comfy_seed(data, [node_id])
                 pos_ref = inputs.get("positive")
                 pt = ""
                 if isinstance(pos_ref, list):
@@ -428,6 +475,7 @@ def extract_comfyui_prompt(meta):
                     sampler = candidate_sampler
                     steps = candidate_steps
                     cfg = candidate_cfg
+                    seed = candidate_seed
                     model_from_sampler = _resolve_comfy_model(data, inputs.get("model"))
                     if model_from_sampler:
                         model_name = model_from_sampler
@@ -435,6 +483,9 @@ def extract_comfyui_prompt(meta):
                     sampler = candidate_sampler
                     steps = candidate_steps
                     cfg = candidate_cfg
+                    # KSamplerSelect also gets here, but has no seed of its own.
+                    if "seed" in inputs or "noise_seed" in inputs:
+                        seed = candidate_seed
             if not model_name and ct in ("CheckpointLoaderSimple", "CheckpointLoader", "UNETLoader"):
                 model_name = inputs.get(
                     "ckpt_name",
@@ -442,6 +493,10 @@ def extract_comfyui_prompt(meta):
                 )
         if not prompt_text:
             prompt_text = _best_comfy_text_candidate(data, generated_texts=generated_texts)
+            if prompt_text and not seed:
+                seed = _comfy_custom_sampler_seed(
+                    data, prompt_text, generated_texts=generated_texts
+                )
         if prompt_text:
             parts = [prompt_text]
             if neg_text: parts.append(f"Negative prompt: {neg_text}")
@@ -449,6 +504,7 @@ def extract_comfyui_prompt(meta):
             if steps: settings.append(f"Steps: {steps}")
             if sampler: settings.append(f"Sampler: {sampler}")
             if cfg: settings.append(f"CFG scale: {cfg}")
+            if seed: settings.append(f"Seed: {seed}")
             if model_name: settings.append(f"Model: {model_name}")
             settings.append("Source: ComfyUI")
             if settings and not settings[0].startswith("Steps:"):

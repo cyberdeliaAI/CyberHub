@@ -1,0 +1,15 @@
+{
+  "about": "A1111 text without a negative prompt.",
+  "text": {
+    "parameters": "red fox in snow\nSteps: 8, Sampler: Euler, CFG scale: 1, Seed: 7, Size: 1024x1024"
+  },
+  "expected": {
+    "prompt": "red fox in snow",
+    "negative_prompt": "",
+    "settings": {
+      "Steps": "8",
+      "Seed": "7",
+      "Size": "1024x1024"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "about": "A1111 text with the Civitai resource list as nested JSON.",
+  "text": {
+    "parameters": "a scene\nNegative prompt: noise\nSteps: 8, Seed: 42, Civitai resources: [{\"type\": \"checkpoint\", \"modelName\": \"Base, \\\"quoted\\\"\", \"modelVersionName\": \"Base v2\"}, {\"type\": \"lora\", \"modelName\": \"Style\", \"weight\": 0.6}], Clip skip: 2"
+  },
+  "expected": {
+    "prompt": "a scene",
+    "negative_prompt": "noise",
+    "settings": {
+      "Steps": "8",
+      "Seed": "42",
+      "Model": "Base v2",
+      "Clip skip": "2"
+    }
+  }
+}
