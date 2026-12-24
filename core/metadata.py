@@ -181,6 +181,10 @@ def _extract_comfy_generated_texts(workflow_json):
                 generated[origin] = text
     return generated
 
+# The inputs of text encoders with a text per language model (SDXL, Flux, SD3).
+# The first one that is filled in counts, in the same order as CyberHub Desktop.
+_COMFY_ENCODER_TEXTS = ("text_g", "text_l", "t5xxl", "clip_g", "clip_l")
+
 def _resolve_comfy_text(data, value, prefer=None, visited=None, generated_texts=None):
     """Resolve text through common ComfyUI conditioning/context chains."""
     visited = visited or set()
@@ -191,6 +195,9 @@ def _resolve_comfy_text(data, value, prefer=None, visited=None, generated_texts=
     node = data.get(node_id, {})
     inputs = node.get("inputs", {}) if isinstance(node, dict) else {}
     if not isinstance(inputs, dict):
+        return ""
+    # ConditioningZeroOut empties the conditioning, whatever text is behind it.
+    if "ZeroOut" in _comfy_class_type(data, value):
         return ""
 
     if (
@@ -240,20 +247,19 @@ def _resolve_comfy_text(data, value, prefer=None, visited=None, generated_texts=
                 return found
 
     # Context/pipe nodes often hide conditioning behind positive/negative refs.
-    keys = []
-    if prefer:
-        keys.append(prefer)
-    keys += [
-        "positive", "negative", "conditioning", "cond", "clip_text",
-        "prompt", "text_positive", "text_negative",
-    ]
-    seen = set()
+    # One that passes both sides on, such as a ControlNet, is followed on the
+    # requested side only: the other side is never a substitute for an empty one.
+    if prefer and ("positive" in inputs or "negative" in inputs):
+        keys = (prefer,)
+    else:
+        keys = (
+            "positive", "negative", "conditioning", "cond", "clip_text",
+            "prompt", "text_positive", "text_negative", *_COMFY_ENCODER_TEXTS,
+        )
     for key in keys:
-        if key in seen:
-            continue
-        seen.add(key)
         candidate = inputs.get(key)
-        if isinstance(candidate, str) and candidate.strip() and key in ("prompt", "clip_text"):
+        if (isinstance(candidate, str) and candidate.strip()
+                and key in ("prompt", "clip_text", *_COMFY_ENCODER_TEXTS)):
             return candidate
         if isinstance(candidate, list):
             found = _resolve_comfy_text(
@@ -318,6 +324,15 @@ def _resolve_comfy_seed(data, value):
     """Follow seed and noise links to the node that holds the number, or return ""."""
     return _resolve_comfy_number(data, value, ("seed", "noise_seed", "noise", "value"), int)
 
+def _resolve_comfy_steps(data, node_id):
+    """The steps of a sampler node, or of the scheduler behind its sigmas, or ""."""
+    return _resolve_comfy_number(data, [node_id], ("steps", "sigmas", "value"))
+
+def _resolve_comfy_sampler_name(data, node_id):
+    """The sampler name of a sampler node, or of the node behind its sampler, or ""."""
+    name = _follow_comfy_links(data, [node_id], ("sampler_name", "sampler", "value"))
+    return name if isinstance(name, str) else ""
+
 def _comfy_class_type(data, ref):
     node = data.get(_ref_id(ref))
     return str(node.get("class_type") or "") if isinstance(node, dict) else ""
@@ -331,21 +346,19 @@ def _read_comfy_guider_sampler(data, node_id, inputs, generated_texts=None):
 
     def text(key, side):
         ref = guider.get(key)
-        # ConditioningZeroOut empties the conditioning, whatever text is behind it.
-        if not isinstance(ref, list) or "ZeroOut" in _comfy_class_type(data, ref):
+        if not isinstance(ref, list):
             return ""
         return _resolve_comfy_text(
             data, ref, prefer=side, generated_texts=generated_texts
         ).strip()
 
-    sampler = _follow_comfy_links(data, [node_id], ("sampler_name", "sampler", "value"))
     return {
         # CFGGuider, BasicGuider and DualCFGGuider name this input differently.
         "prompt": (text("positive", "positive") or text("conditioning", "positive")
                    or text("cond1", "positive")),
         "negative": text("negative", "negative"),
-        "steps": _resolve_comfy_number(data, [node_id], ("steps", "sigmas", "value")),
-        "sampler": sampler if isinstance(sampler, str) else "",
+        "steps": _resolve_comfy_steps(data, node_id),
+        "sampler": _resolve_comfy_sampler_name(data, node_id),
         "cfg": _resolve_comfy_number(data, [node_id], ("cfg", "guider", "value")),
         "seed": _resolve_comfy_seed(data, [node_id]),
         "model": _resolve_comfy_model(data, guider.get("model")),
@@ -437,16 +450,16 @@ def _score_comfy_text_candidate(node, key, text, generated=False):
         score -= 1000
     return score
 
-def _best_comfy_text_candidate(data, generated_texts=None, negative=""):
+def _best_comfy_text_candidate(data, generated_texts=None, negatives=()):
     """The most likely prompt in a graph whose sampler does not lead to one.
-    `negative` is a text that is known to be the negative prompt."""
+    `negatives` are the texts that are known to be a negative prompt."""
     best_score = -1
     best_text = ""
     generated_texts = generated_texts or {}
     for node_id, text in generated_texts.items():
         node = data.get(str(node_id), {})
         score = _score_comfy_text_candidate(node if isinstance(node, dict) else {}, "generated", text, generated=True)
-        if score > best_score and text.strip() != negative:
+        if score > best_score and text.strip() not in negatives:
             best_score = score
             best_text = text.strip()
     for node in data.values():
@@ -459,13 +472,13 @@ def _best_comfy_text_candidate(data, generated_texts=None, negative=""):
                 if not isinstance(candidate, str):
                     continue
                 score = _score_comfy_text_candidate(node, key, candidate)
-                if score > best_score and candidate.strip() != negative:
+                if score > best_score and candidate.strip() not in negatives:
                     best_score = score
                     best_text = candidate.strip()
         widget_text = _first_text_widget(node.get("widgets_values"))
         if widget_text:
             score = _score_comfy_text_candidate(node, "widgets_values", widget_text)
-            if score > best_score and widget_text.strip() != negative:
+            if score > best_score and widget_text.strip() not in negatives:
                 best_score = score
                 best_text = widget_text.strip()
     return best_text
@@ -491,12 +504,19 @@ def extract_comfyui_prompt(meta):
         generated_texts = _extract_comfy_generated_texts(meta.get("workflow", ""))
         generated_texts.update(_extract_comfy_generated_texts(prompt_json))
         prompt_text = neg_text = model_name = sampler = steps = cfg = seed = ""
+        negatives = set()
         for node_id, node in data.items():
             ct = node.get("class_type", "")
             inputs = node.get("inputs", {})
             if _is_comfy_sampler_node(ct, inputs):
                 candidate_sampler = inputs.get("sampler_name") or ct
                 candidate_steps = str(inputs.get("steps", inputs.get("steps_to_run", steps)))
+                # SamplerCustom has its sampler and steps in nodes of their own.
+                if not inputs.get("sampler_name") and isinstance(inputs.get("sampler"), list):
+                    candidate_sampler = _resolve_comfy_sampler_name(data, node_id)
+                if (isinstance(inputs.get("sigmas"), list)
+                        and "steps" not in inputs and "steps_to_run" not in inputs):
+                    candidate_steps = _resolve_comfy_steps(data, node_id)
                 candidate_cfg = str(inputs.get("cfg", cfg))
                 candidate_seed = _resolve_comfy_seed(data, [node_id])
                 pos_ref = inputs.get("positive")
@@ -511,6 +531,7 @@ def extract_comfyui_prompt(meta):
                     nt = _resolve_comfy_text(
                         data, neg_ref, prefer="negative", generated_texts=generated_texts
                     )
+                    negatives.add(nt.strip())
                 if pt:
                     prompt_text = pt
                     if nt:
@@ -541,8 +562,9 @@ def extract_comfyui_prompt(meta):
                 # Every setting comes from the sampler that supplies the prompt.
                 sampler = steps = cfg = seed = ""
             else:
+                negatives.add(guided["negative"])
                 prompt_text = _best_comfy_text_candidate(
-                    data, generated_texts=generated_texts, negative=guided["negative"]
+                    data, generated_texts=generated_texts, negatives=negatives
                 )
             # A KSampler without a readable prompt has already set its steps.
             if not steps:

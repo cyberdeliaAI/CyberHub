@@ -1,0 +1,17 @@
+{
+  "about": "A ControlNet passes both sides on. The prompt does not take the place of an empty negative prompt.",
+  "text": {
+    "prompt": "{\"3\": {\"class_type\": \"KSampler\", \"inputs\": {\"seed\": 987654321, \"steps\": 9, \"cfg\": 1.5, \"sampler_name\": \"euler\", \"scheduler\": \"simple\", \"denoise\": 1, \"model\": [\"4\", 0], \"positive\": [\"30\", 0], \"negative\": [\"30\", 1], \"latent_image\": [\"5\", 0]}}, \"4\": {\"class_type\": \"CheckpointLoaderSimple\", \"inputs\": {\"ckpt_name\": \"base_v1.safetensors\"}}, \"5\": {\"class_type\": \"EmptyLatentImage\", \"inputs\": {\"width\": 832, \"height\": 1216, \"batch_size\": 1}}, \"6\": {\"class_type\": \"CLIPTextEncode\", \"inputs\": {\"text\": \"a red fox in snow\", \"clip\": [\"4\", 1]}}, \"7\": {\"class_type\": \"CLIPTextEncode\", \"inputs\": {\"text\": \"\", \"clip\": [\"4\", 1]}}, \"9\": {\"class_type\": \"SaveImage\", \"inputs\": {\"filename_prefix\": \"out\", \"images\": [\"8\", 0]}}, \"30\": {\"class_type\": \"ControlNetApplyAdvanced\", \"inputs\": {\"strength\": 0.5, \"start_percent\": 0, \"end_percent\": 1, \"positive\": [\"6\", 0], \"negative\": [\"7\", 0], \"control_net\": [\"31\", 0], \"image\": [\"32\", 0]}}, \"31\": {\"class_type\": \"ControlNetLoader\", \"inputs\": {\"control_net_name\": \"depth.safetensors\"}}, \"32\": {\"class_type\": \"LoadImage\", \"inputs\": {\"image\": \"depth.png\"}}}"
+  },
+  "expected": {
+    "prompt": "a red fox in snow",
+    "negative_prompt": "",
+    "settings": {
+      "Steps": "9",
+      "Sampler": "euler",
+      "CFG scale": "1.5",
+      "Seed": "987654321",
+      "Model": "base_v1.safetensors"
+    }
+  }
+}
