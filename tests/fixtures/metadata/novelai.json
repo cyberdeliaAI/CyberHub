@@ -1,0 +1,16 @@
+{
+  "about": "NovelAI keeps the prompt in Description and the rest in Comment.",
+  "text": {
+    "Software": "NovelAI",
+    "Description": "a paper crane",
+    "Comment": "{\"prompt\": \"a paper crane\", \"uc\": \"lowres\", \"steps\": 28, \"seed\": 44, \"scale\": 5.0, \"sampler\": \"k_euler\"}"
+  },
+  "expected": {
+    "prompt": "a paper crane",
+    "negative_prompt": "lowres",
+    "settings": {
+      "Steps": "28",
+      "Seed": "44"
+    }
+  }
+}

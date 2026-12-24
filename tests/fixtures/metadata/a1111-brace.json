@@ -1,0 +1,14 @@
+{
+  "about": "A prompt that starts with a brace is text, not JSON.",
+  "text": {
+    "parameters": "{masterpiece}, red scarf\nNegative prompt: blurry\nSteps: 28, Sampler: Euler a, Seed: 5"
+  },
+  "expected": {
+    "prompt": "{masterpiece}, red scarf",
+    "negative_prompt": "blurry",
+    "settings": {
+      "Steps": "28",
+      "Seed": "5"
+    }
+  }
+}

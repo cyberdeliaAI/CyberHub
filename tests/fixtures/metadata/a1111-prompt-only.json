@@ -1,0 +1,11 @@
+{
+  "about": "Text without any settings.",
+  "text": {
+    "parameters": "just a prompt"
+  },
+  "expected": {
+    "prompt": "just a prompt",
+    "negative_prompt": "",
+    "settings": {}
+  }
+}

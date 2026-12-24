@@ -1,0 +1,16 @@
+{
+  "about": "Custom sampling with a BasicGuider, which has one conditioning, here through FluxGuidance.",
+  "text": {
+    "prompt": "{\"5\": {\"class_type\": \"EmptySD3LatentImage\", \"inputs\": {\"width\": 832, \"height\": 1216, \"batch_size\": 1}}, \"6\": {\"class_type\": \"CLIPTextEncode\", \"inputs\": {\"text\": \"a red fox in snow\", \"clip\": [\"12\", 0]}}, \"7\": {\"class_type\": \"CLIPTextEncode\", \"inputs\": {\"text\": \"an unused prompt that is much longer than the one in use\", \"clip\": [\"12\", 0]}}, \"10\": {\"class_type\": \"UNETLoader\", \"inputs\": {\"unet_name\": \"flux1-dev.safetensors\", \"weight_dtype\": \"default\"}}, \"11\": {\"class_type\": \"LoraLoaderModelOnly\", \"inputs\": {\"lora_name\": \"film.safetensors\", \"strength_model\": 0.8, \"model\": [\"10\", 0]}}, \"12\": {\"class_type\": \"DualCLIPLoader\", \"inputs\": {\"clip_name1\": \"clip_l.safetensors\", \"clip_name2\": \"t5xxl_fp16.safetensors\", \"type\": \"flux\"}}, \"13\": {\"class_type\": \"SamplerCustomAdvanced\", \"inputs\": {\"noise\": [\"25\", 0], \"guider\": [\"22\", 0], \"sampler\": [\"16\", 0], \"sigmas\": [\"17\", 0], \"latent_image\": [\"5\", 0]}}, \"16\": {\"class_type\": \"KSamplerSelect\", \"inputs\": {\"sampler_name\": \"euler\"}}, \"17\": {\"class_type\": \"BasicScheduler\", \"inputs\": {\"scheduler\": \"simple\", \"steps\": 24, \"denoise\": 1.0, \"model\": [\"11\", 0]}}, \"22\": {\"class_type\": \"BasicGuider\", \"inputs\": {\"model\": [\"11\", 0], \"conditioning\": [\"26\", 0]}}, \"25\": {\"class_type\": \"RandomNoise\", \"inputs\": {\"noise_seed\": 4242}}, \"9\": {\"class_type\": \"SaveImage\", \"inputs\": {\"filename_prefix\": \"out\", \"images\": [\"8\", 0]}}, \"26\": {\"class_type\": \"FluxGuidance\", \"inputs\": {\"guidance\": 3.5, \"conditioning\": [\"6\", 0]}}}"
+  },
+  "expected": {
+    "prompt": "a red fox in snow",
+    "negative_prompt": "",
+    "settings": {
+      "Steps": "24",
+      "Sampler": "euler",
+      "Seed": "4242",
+      "Model": "flux1-dev.safetensors"
+    }
+  }
+}

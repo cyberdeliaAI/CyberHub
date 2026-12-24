@@ -1,0 +1,17 @@
+{
+  "about": "Fooocus with its own scheme.",
+  "text": {
+    "parameters": "{\"prompt\": \"a stone bridge\", \"negative_prompt\": \"text\", \"steps\": 30, \"seed\": \"22\", \"base_model\": \"base_v1\", \"sampler\": \"dpmpp_2m_sde_gpu\", \"full_prompt\": [\"a stone bridge\"], \"full_negative_prompt\": [\"text\"], \"guidance_scale\": 4.0}",
+    "fooocus_scheme": "fooocus"
+  },
+  "expected": {
+    "prompt": "a stone bridge",
+    "negative_prompt": "text",
+    "settings": {
+      "Steps": "30",
+      "Seed": "22",
+      "Model": "base_v1",
+      "CFG scale": "4.0"
+    }
+  }
+}

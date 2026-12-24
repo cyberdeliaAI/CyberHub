@@ -1,0 +1,14 @@
+{
+  "about": "SwarmUI writes its own JSON in the parameters.",
+  "text": {
+    "parameters": "{\"sui_image_params\": {\"prompt\": \"a red kite\", \"negativeprompt\": \"grain\", \"steps\": 20, \"cfgscale\": 7.0, \"seed\": 11, \"model\": \"base_v1\", \"width\": 1024, \"height\": 768}}"
+  },
+  "expected": {
+    "prompt": "a red kite",
+    "negative_prompt": "grain",
+    "settings": {
+      "Steps": "20",
+      "Seed": "11"
+    }
+  }
+}

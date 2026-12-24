@@ -1,0 +1,13 @@
+{
+  "about": "Text nodes that are not connected to the sampler do not count.",
+  "text": {
+    "prompt": "{\"3\": {\"class_type\": \"KSampler\", \"inputs\": {\"seed\": 987654321, \"steps\": 9, \"cfg\": 1.5, \"sampler_name\": \"euler\", \"scheduler\": \"simple\", \"denoise\": 1, \"model\": [\"4\", 0], \"positive\": [\"6\", 0], \"negative\": [\"7\", 0], \"latent_image\": [\"5\", 0]}}, \"4\": {\"class_type\": \"CheckpointLoaderSimple\", \"inputs\": {\"ckpt_name\": \"base_v1.safetensors\"}}, \"5\": {\"class_type\": \"EmptyLatentImage\", \"inputs\": {\"width\": 832, \"height\": 1216, \"batch_size\": 1}}, \"6\": {\"class_type\": \"CLIPTextEncode\", \"inputs\": {\"text\": \"a caf\\u00e9 at night\", \"clip\": [\"4\", 1]}}, \"7\": {\"class_type\": \"CLIPTextEncode\", \"inputs\": {\"text\": \"blurry\", \"clip\": [\"4\", 1]}}, \"9\": {\"class_type\": \"SaveImage\", \"inputs\": {\"filename_prefix\": \"out\", \"images\": [\"8\", 0]}}, \"1\": {\"class_type\": \"CLIPTextEncode\", \"inputs\": {\"text\": \"an unused prompt that is much longer than the one in use\", \"clip\": [\"4\", 1]}}}"
+  },
+  "expected": {
+    "prompt": "a café at night",
+    "negative_prompt": "blurry",
+    "settings": {
+      "Steps": "9"
+    }
+  }
+}
