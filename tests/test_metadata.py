@@ -403,5 +403,147 @@ class ComfyGuiderTests(unittest.TestCase):
         self.check(nodes={"3": ksampler, "8": self.text(""), "9": self.text("ugly")})
 
 
+class ComfyTextResolverTests(unittest.TestCase):
+    """The way from a sampler to its prompts, which is the same for each kind of
+    sampler: KSampler, SamplerCustom and one with a guider."""
+
+    PROMPT = "a red fox in snow"
+    NEGATIVE = "low quality, blurry, watermark, text, logo"
+    SETTINGS = {
+        "KSampler": "Steps: 9, Sampler: dpmpp_2m, CFG scale: 1.5, Seed: 1, ",
+        "SamplerCustom": "Steps: 24, Sampler: euler, CFG scale: 2.5, Seed: 77, ",
+        "SamplerCustomAdvanced": "Steps: 24, Sampler: euler, CFG scale: 3.5, Seed: 4242, ",
+    }
+
+    def node(self, class_type, **inputs):
+        return {"class_type": class_type, "inputs": inputs}
+
+    def text(self, text):
+        return self.node("CLIPTextEncode", text=text, clip=["4", 1])
+
+    def controlnet(self, positive="6", negative="7"):
+        return self.node("ControlNetApplyAdvanced", strength=0.5,
+                         positive=[positive, 0], negative=[negative, 0])
+
+    def graph(self, kind, positive, negative, nodes):
+        sides = {"model": ["4", 0], "positive": positive, "negative": negative}
+        behind = {"sampler": ["16", 0], "sigmas": ["17", 0]}
+        graph = {
+            "4": self.node("CheckpointLoaderSimple", ckpt_name="base.safetensors"),
+            "6": self.text(self.PROMPT),
+            "7": self.text(self.NEGATIVE),
+        }
+        if kind == "KSampler":
+            graph["3"] = self.node(kind, seed=1, steps=9, cfg=1.5, sampler_name="dpmpp_2m", **sides)
+        else:
+            graph["16"] = self.node("KSamplerSelect", sampler_name="euler")
+            graph["17"] = self.node("BasicScheduler", steps=24, model=["4", 0])
+        if kind == "SamplerCustom":
+            graph["3"] = self.node(kind, noise_seed=77, cfg=2.5, **sides, **behind)
+        if kind == "SamplerCustomAdvanced":
+            graph["3"] = self.node(kind, noise=["25", 0], guider=["22", 0], **behind)
+            graph["22"] = self.node("CFGGuider", cfg=3.5, **sides)
+            graph["25"] = self.node("RandomNoise", noise_seed=4242)
+        graph.update(nodes)
+        return graph
+
+    def parameters(self, graph):
+        return extract_comfyui_prompt({"prompt": json.dumps(graph)}).get("parameters", "")
+
+    def check(self, prompt=PROMPT, negative=NEGATIVE, positive_link=("6", 0), negative_link=("7", 0),
+              **nodes):
+        """Compare the whole text for each kind of sampler. No prompt means no text."""
+        for kind, settings in self.SETTINGS.items():
+            with self.subTest(sampler=kind):
+                expected = prompt and (
+                    prompt + (f"\nNegative prompt: {negative}" if negative else "")
+                    + f"\n{settings}Model: base.safetensors, Source: ComfyUI")
+                graph = self.graph(kind, list(positive_link), list(negative_link), nodes)
+                self.assertEqual(self.parameters(graph), expected)
+
+    def check_controlnet(self, prompt=PROMPT, negative=NEGATIVE, sides=("6", "7"), **nodes):
+        self.check(prompt, negative, ("30", 0), ("30", 1), **{"30": self.controlnet(*sides)}, **nodes)
+
+    def test_encoders_with_a_text_per_language_model(self):
+        for class_type, texts, expected in (
+            ("CLIPTextEncodeFlux", {"clip_l": "fox, snow", "t5xxl": "a fox walks"}, "a fox walks"),
+            ("CLIPTextEncodeFlux", {"clip_l": "fox, snow", "t5xxl": " "}, "fox, snow"),
+            ("CLIPTextEncodeSDXL", {"text_g": "a fox walks", "text_l": "fox, snow"}, "a fox walks"),
+            ("CLIPTextEncodeSDXL", {"text_g": "", "text_l": "fox, snow"}, "fox, snow"),
+            ("CLIPTextEncodeSD3", {"clip_l": "l", "clip_g": "g", "t5xxl": "a fox walks"}, "a fox walks"),
+            ("CLIPTextEncodeSD3", {"clip_l": "l", "clip_g": "a fox walks", "t5xxl": ""}, "a fox walks"),
+            ("CLIPTextEncodeFlux", {"clip_l": ["8", 0], "t5xxl": ["8", 0]}, "a fox in a node"),
+        ):
+            with self.subTest(class_type=class_type, texts=texts):
+                encoder = self.node(class_type, clip=["4", 1], guidance=3.5, width=1024, **texts)
+                source = self.node("PrimitiveString", value="a fox in a node")
+                self.check(expected, **{"6": encoder, "8": source})
+                self.check(self.PROMPT, expected, **{"7": encoder, "8": source})
+                self.check_controlnet(expected, **{"6": encoder, "8": source})
+
+    def test_empty_encoders_do_not_give_the_negative_prompt(self):
+        self.check("", **{"6": self.node("CLIPTextEncodeFlux", clip_l="", t5xxl="", clip=["4", 1])})
+
+    def test_zeroed_conditioning_has_no_text(self):
+        zero = self.node("ConditioningZeroOut", conditioning=["6", 0])
+        self.check(negative="", negative_link=("9", 0), **{"9": zero})
+        self.check_controlnet(negative="", sides=("6", "9"), **{"9": zero})
+        # Through a node with one conditioning, and through two that pass both sides on.
+        self.check_controlnet(negative="", sides=("6", "10"), **{
+            "9": zero, "10": self.node("ConditioningSetTimestepRange", conditioning=["9", 0])})
+        self.check_controlnet(negative="", sides=("6", "9"), **{
+            "9": self.node("InpaintModelConditioning", positive=["6", 0], negative=["10", 0]),
+            "10": zero})
+
+    def test_both_sides_pass_through_a_node(self):
+        self.check_controlnet()
+        links = {"30": self.controlnet(), "31": self.node(
+            "ControlNetApplyAdvanced", positive=["30", 0], negative=["30", 1])}
+        self.check(positive_link=("31", 0), negative_link=("31", 1), **links)
+
+    def test_an_empty_side_is_not_replaced_by_the_other(self):
+        self.check_controlnet(negative="", **{"7": self.text("")})
+        # Without a prompt nothing is shown, as the negative prompt is not one.
+        self.check_controlnet("", **{"6": self.text("")})
+        self.check("", **{"6": self.text("")})
+
+    def test_a_missing_side_is_not_replaced_by_the_other(self):
+        self.check(negative="", negative_link=("30", 1), **{
+            "30": self.node("Context (rgthree)", positive=["6", 0])})
+        self.check("", positive_link=("30", 0), **{
+            "6": self.text(""), "30": self.node("Context (rgthree)", negative=["7", 0])})
+
+    def test_an_unreadable_prompt_is_looked_up_without_the_negative_prompt(self):
+        graph = self.graph("KSampler", ["6", 0], ["7", 0], {
+            "6": self.node("UnknownEncoder", words=["8", 0]),
+            "8": self.node("PrimitiveString", value="a fox at night")})
+        parsed = parse_sd_parameters(self.parameters(graph))
+        self.assertEqual(parsed["prompt"], "a fox at night")
+        self.assertEqual(parsed["settings"]["Steps"], "9")
+
+    def test_sampler_custom_settings_that_are_not_found_are_left_out(self):
+        for broken in (["missing", 0], ["a", 0]):
+            with self.subTest(broken=broken):
+                graph = self.graph("SamplerCustom", ["6", 0], ["7", 0], {
+                    "a": self.node("Loop", sigmas=["a", 0], sampler=["a", 0])})
+                graph["3"]["inputs"].update(sampler=broken, sigmas=broken)
+                # Neither the class name nor the steps of another sampler take their place.
+                first = self.graph("KSampler", ["6", 0], ["7", 0], {})["3"]
+                self.assertEqual(
+                    self.parameters({"2": first, **graph}),
+                    f"{self.PROMPT}\nNegative prompt: {self.NEGATIVE}\n"
+                    "Steps: , CFG scale: 2.5, Seed: 77, Model: base.safetensors, Source: ComfyUI")
+
+    def test_sampler_custom_links_are_followed_to_their_node(self):
+        graph = self.graph("SamplerCustom", ["6", 0], ["7", 0], {
+            "16": self.node("DetailDaemonSamplerNode", sampler=["36", 0], detail_amount=0.1),
+            "36": self.node("KSamplerSelect", sampler_name="heun"),
+            "17": self.node("SplitSigmas", sigmas=["37", 0], step=12),
+            "37": self.node("KarrasScheduler", steps=["38", 0]),
+            "38": self.node("PrimitiveInt", value=30)})
+        settings = parse_sd_parameters(self.parameters(graph))["settings"]
+        self.assertEqual((settings["Steps"], settings["Sampler"]), ("30", "heun"))
+
+
 if __name__ == "__main__":
     unittest.main()
