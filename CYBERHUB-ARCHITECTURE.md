@@ -19,7 +19,7 @@ Technical baseline verified on **9 October 2026**, against active source, manife
 
 ## Scope And Repository Baseline
 
-CyberHub is a local Python HTTP application with browser interfaces and independently released modules. It is maintained across **18 active repositories**, each with its own Git history. All 18 were public, unarchived, and on `main` at verification; each local HEAD matched GitHub `main`. The shared workspace is `/Users/cyberdelia/Documents/GitHub-CyberHub`, which is not itself a Git repository.
+CyberHub is a local Python HTTP application with browser interfaces and independently released modules. It is maintained across **18 active repositories**, each with its own Git history. All 18 were public, unarchived, and on `main` at verification; each local HEAD matched GitHub `main`. The shared workspace folder is not itself a Git repository.
 
 The active Core checkout contains only Settings and Module Manager under `modules/`. Optional sibling repositories are source repositories: simply editing a sibling checkout does not make the running Core discover it. Deployment places module code under the target installation's `modules/<id>/`, with resources at package-defined locations. The published Core 1.4.2 starter additionally includes Gallery **1.2.14**; the Registry offers Gallery **1.2.16** independently.
 
